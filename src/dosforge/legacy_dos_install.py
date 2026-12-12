@@ -1642,7 +1642,10 @@ class LegacyDosQemuInstaller:
         Windows timeout by 3x as a safety net; WHPX-accelerated runs
         finish well under that and don't notice.
         """
-        if sys.platform == "win32":
+        # Windows TCG is much slower than Linux KVM. qemu-system-i386 on
+        # Apple Silicon is TCG as well (HVF cannot emulate an i386 guest),
+        # so those hosts get the same 3x budget.
+        if sys.platform in {"win32", "darwin"}:
             return profile.timeout_seconds * 3.0
         return profile.timeout_seconds
 

@@ -2,7 +2,7 @@
 
 Selects the appropriate :class:`PlatformBackend` for the host
 operating system. The backend encapsulates everything that differs
-between Linux and Windows:
+between Linux, macOS, and Windows:
 
 - where state, cache, and mount-prep directories live;
 - whether the disk pipeline can rely on kernel mounts / NBD / sudo;
@@ -20,10 +20,17 @@ from __future__ import annotations
 import sys
 
 from .base import PlatformBackend
+from .darwin import DarwinBackend
 from .linux import LinuxBackend
 from .windows import WindowsBackend
 
-__all__ = ["PlatformBackend", "LinuxBackend", "WindowsBackend", "get_backend"]
+__all__ = [
+    "PlatformBackend",
+    "DarwinBackend",
+    "LinuxBackend",
+    "WindowsBackend",
+    "get_backend",
+]
 
 
 _backend: PlatformBackend | None = None
@@ -36,6 +43,8 @@ def get_backend() -> PlatformBackend:
     if _backend is None:
         if sys.platform == "win32":
             _backend = WindowsBackend()
+        elif sys.platform == "darwin":
+            _backend = DarwinBackend()
         else:
             _backend = LinuxBackend()
     return _backend

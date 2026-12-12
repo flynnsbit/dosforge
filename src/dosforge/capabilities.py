@@ -35,10 +35,12 @@ def ui_capabilities(manager, platform: str | None = None) -> UICapabilities:
     """
     plat = platform if platform is not None else sys.platform
     is_windows = plat == "win32"
+    is_darwin = plat == "darwin"
     backend = manager.backend
 
     supports_mount = bool(backend.supports_kernel_mount) or is_windows
-    supports_mtools = is_windows
+    # macOS has no kernel FAT mount. mtools is how the no-kernel path reads images.
+    supports_mtools = is_windows or is_darwin
     supports_diag = bool(backend.requires_sudo_for_disk_ops)
     mount_admin_hint = is_windows
 

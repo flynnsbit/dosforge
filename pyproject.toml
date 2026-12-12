@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "dosforge"
 version = "0.9.57"
-description = "Textual TUI + Windows 11 GUI for creating and managing DOS-compatible VHD and floppy IMG files."
+description = "Create DOS-compatible VHD and floppy IMG files. Textual TUI on Linux and macOS, GUI on Windows 11. macOS uses the no-kernel mtools pipeline."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }

@@ -1497,6 +1497,9 @@ class DiskManager:
         if sys.platform == "win32":
             os.startfile(str(target))  # type: ignore[attr-defined]
             return
+        if sys.platform == "darwin":
+            self.runner.run_detached(["open", str(target)])
+            return
         self.runner.run_detached(["xdg-open", str(target)])
 
     def fetch_freedos_assets(self, destination: Path | None = None, download_url: str | None = None) -> Path:

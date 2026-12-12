@@ -1070,9 +1070,9 @@ class DosForgeApp(App[None]):
         self.query_one("#mount-btn", Button).display = supports_mount
         self.query_one("#unmount-input", Input).display = supports_mount
         self.query_one("#unmount-btn", Button).display = supports_mount
-        # mtools verbs visible on Windows always; on Linux only when
-        # kernel mount is unavailable (currently never).
-        show_mtools_verbs = _sys.platform == "win32"
+        # mtools verbs are the way to browse an image without a kernel mount
+        # (Windows, and macOS).
+        show_mtools_verbs = _sys.platform in ("win32", "darwin")
         self.query_one("#ls-btn", Button).display = show_mtools_verbs
         self.query_one("#extract-row", Horizontal).display = show_mtools_verbs
         # Privilege diagnostics button only makes sense on sudo backends.
