@@ -345,9 +345,29 @@ def test_windows_vhd_pipeline_copies_custom_payload(tmp_path: Path):
 
     payload_calls = [c for c in runner.calls if Path(c.command[0]).name.startswith(("mcopy", "mmd"))]
     assert payload_calls, "expected mcopy/mmd calls for custom payload"
+    args_all = [a for c in payload_calls for a in c.command]
     dests = [c.command[-1] for c in payload_calls]
-    assert any("TOOLS" in d for d in dests)
+    assert any("TOOLS" in a for a in args_all)
     assert any("README.TXT" in d for d in dests)
+
+
+def test_windows_vhd_pipeline_copies_lfn_apostrophe_dirs_without_mmd(tmp_path: Path):
+    """Dirs with characters GNU mtools mmd mangles (', +, ,, ;, =, [, ]) must use mcopy -s."""
+    target = tmp_path / "lfn-payload.vhd"
+    payload = tmp_path / "payload"
+    game_dir = payload / "GAMES" / "King's Quest II - Romancing the Throne (1987)"
+    game_dir.mkdir(parents=True)
+    (game_dir / "1_Start.bat").write_text("@echo off\r\n")
+
+    request = _basic_request(target, custom_payload_path=payload)
+    runner = FakeRunner(vhd_size_bytes=request.size_bytes)
+    manager = _manager(tmp_path, runner)
+    manager.create_and_prepare(request)
+
+    mmd_calls = [c for c in runner.calls if Path(c.command[0]).name.startswith("mmd")]
+    assert not any("King's Quest" in a for c in mmd_calls for a in c.command)
+    mcopy_calls = [c for c in runner.calls if Path(c.command[0]).name.startswith("mcopy")]
+    assert any("-s" in c.command and any("GAMES" in a for a in c.command) for c in mcopy_calls)
 
 
 def test_windows_vhd_pipeline_excludes_vcs_metadata_from_payload(tmp_path: Path):

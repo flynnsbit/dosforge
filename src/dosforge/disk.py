@@ -3801,6 +3801,112 @@ class DiskManager:
                 except FileNotFoundError:
                     pass
 
+    @staticmethod
+    def _subtree_has_excluded(directory: Path) -> bool:
+        for _root, dirs, files in os.walk(directory):
+            for name in dirs:
+                if name.lower() in _PAYLOAD_EXCLUDED_BASENAMES:
+                    return True
+            for name in files:
+                if name.lower() in _PAYLOAD_EXCLUDED_BASENAMES:
+                    return True
+        return False
+
+    def _remove_excluded_from_mtools_tree(
+        self,
+        *,
+        image_spec: str,
+        local_dir: Path,
+        dos_dir: str,
+    ) -> None:
+        for root, dirs, files in os.walk(local_dir):
+            root_path = Path(root)
+            rel_root = root_path.relative_to(local_dir)
+            base_dos = (
+                dos_dir
+                if rel_root == Path(".")
+                else f"{dos_dir}/{str(rel_root).replace(os.sep, '/')}"
+            )
+            excluded_dirs = [d for d in dirs if d.lower() in _PAYLOAD_EXCLUDED_BASENAMES]
+            for d in excluded_dirs:
+                self.runner.run(
+                    ["mdeltree", "-i", image_spec, f"{base_dos}/{d}"],
+                    check=False,
+                )
+                dirs.remove(d)
+            for f in files:
+                if f.lower() in _PAYLOAD_EXCLUDED_BASENAMES:
+                    self.runner.run(
+                        ["mdel", "-i", image_spec, f"{base_dos}/{f}"],
+                        check=False,
+                    )
+
+    # Characters that GNU mtools' standalone ``mmd`` replaces with ``_`` in
+    # VFAT LFNs (whereas ``mcopy -s -o`` preserves them verbatim).
+    _MMD_MANGLED_CHARS: frozenset[str] = frozenset("'+,;=[]")
+
+    def _copy_tree_via_mtools(
+        self,
+        *,
+        image_spec: str,
+        source_dir: Path,
+        dest_dir: str = "::/",
+        protected_root_names: frozenset[str] = frozenset(),
+    ) -> None:
+        """Copy ``source_dir`` contents into ``dest_dir`` via ``mcopy -s -o``.
+
+        Using recursive ``mcopy -s -o`` avoids GNU mtools' ``mmd`` LFN
+        mangling of ``' , + ; = [ ]`` into ``_`` (which breaks subsequent
+        per-file ``mcopy`` calls with ``no match for target``) and is orders
+        of magnitude faster than per-file subprocess invocation.
+        """
+        at_root = dest_dir in ("::", "::/")
+        for child in sorted(source_dir.iterdir()):
+            if _payload_path_is_excluded(Path(child.name)):
+                continue
+            if child.is_dir():
+                if not self._subtree_has_excluded(child):
+                    self.runner.run(
+                        ["mcopy", "-i", image_spec, "-s", "-o", str(child), dest_dir],
+                    )
+                else:
+                    child_dest = (
+                        f"::{child.name}"
+                        if at_root
+                        else f"{dest_dir.rstrip('/')}/{child.name}"
+                    )
+                    if any(ch in self._MMD_MANGLED_CHARS for ch in child.name):
+                        self.runner.run(
+                            ["mcopy", "-i", image_spec, "-s", "-o", str(child), dest_dir],
+                        )
+                        self._remove_excluded_from_mtools_tree(
+                            image_spec=image_spec,
+                            local_dir=child,
+                            dos_dir=child_dest,
+                        )
+                    else:
+                        self.runner.run(
+                            ["mmd", "-i", image_spec, child_dest],
+                            check=False,
+                        )
+                        self._copy_tree_via_mtools(
+                            image_spec=image_spec,
+                            source_dir=child,
+                            dest_dir=child_dest + "/",
+                            protected_root_names=frozenset(),
+                        )
+            elif child.is_file():
+                if at_root and child.name.upper() in protected_root_names:
+                    continue
+                dest_file = (
+                    f"::{child.name}"
+                    if at_root
+                    else f"{dest_dir.rstrip('/')}/{child.name}"
+                )
+                self.runner.run(
+                    ["mcopy", "-i", image_spec, "-o", str(child), dest_file],
+                )
+
     def _copy_custom_payload_to_vhd_via_mtools(
         self,
         *,
@@ -3813,24 +3919,13 @@ class DiskManager:
         Used by boot modes where the standard mount-based payload copy
         cannot run (because the partition format was finalized by an
         out-of-process step like the Compaq DOS 3.31 QEMU SYS install).
-        Subdirectories are recreated with ``mmd`` and files copied with
-        ``mcopy``. The partition's FAT16 BPB must already be valid.
         """
         partition_image = f"{vhd_path}@@{partition_offset_bytes}"
-        for entry in sorted(source_dir.rglob("*")):
-            relative = entry.relative_to(source_dir)
-            if _payload_path_is_excluded(relative):
-                continue
-            dest = "::" + str(relative).replace(os.sep, "/")
-            if entry.is_dir():
-                self.runner.run(
-                    ["mmd", "-i", partition_image, dest],
-                    check=False,
-                )
-            elif entry.is_file():
-                self.runner.run(
-                    ["mcopy", "-i", partition_image, "-o", str(entry), dest],
-                )
+        self._copy_tree_via_mtools(
+            image_spec=partition_image,
+            source_dir=source_dir,
+            dest_dir="::/",
+        )
 
     def _copy_custom_payload_to_img_via_mtools(
         self,
@@ -3843,30 +3938,18 @@ class DiskManager:
 
         Floppy-IMG counterpart of ``_copy_custom_payload_to_vhd_via_mtools``.
         Used on backends where ``supports_kernel_mount`` is False
-        (Windows). Mirrors the Linux ``_copy_custom_payload_to_filesystem``
+        (Windows/macOS). Mirrors the Linux ``_copy_custom_payload_to_filesystem``
         protected-file filter so ``img_system_format``-staged DOS system
         files (IO.SYS, IBMBIO.COM, COMMAND.COM, …) aren't clobbered by
         same-named entries in the user's payload directory.
         """
-        protected = self._protected_boot_filenames(boot_mode)
-        for entry in sorted(source_dir.rglob("*")):
-            relative = entry.relative_to(source_dir)
-            if _payload_path_is_excluded(relative):
-                continue
-            dest = "::" + str(relative).replace(os.sep, "/")
-            if entry.is_dir():
-                self.runner.run(
-                    ["mmd", "-i", str(image_path), dest],
-                    check=False,
-                )
-            elif entry.is_file():
-                # Skip protected DOS system files at the root only.
-                # Same-named files in subdirectories are passthrough.
-                if relative.parent == Path(".") and entry.name.upper() in protected:
-                    continue
-                self.runner.run(
-                    ["mcopy", "-i", str(image_path), "-o", str(entry), dest],
-                )
+        protected = frozenset(self._protected_boot_filenames(boot_mode))
+        self._copy_tree_via_mtools(
+            image_spec=str(image_path),
+            source_dir=source_dir,
+            dest_dir="::/",
+            protected_root_names=protected,
+        )
 
     def _copy_custom_payload_to_filesystem(
         self,
