@@ -1535,13 +1535,21 @@ class LegacyDosQemuInstaller:
             "a",
         ]
         # On Windows the BIOS firmware (bios-256k.bin, vgabios.bin, etc.)
-        # is bundled alongside the qemu exe instead of in a system
-        # /usr/share/qemu/ tree. Point -L at that directory so QEMU can
-        # find the BIOS at start-up. A no-op when qemu_path is just a
-        # bare name (Linux PATH lookup).
-        if os.path.isabs(qemu_path):
-            cmd.insert(1, str(Path(qemu_path).parent))
-            cmd.insert(1, "-L")
+        # may sit alongside qemu-system-i386.exe or in a sibling share/
+        # folder. Resolve PATH lookups so -L is always passed when BIOS
+        # ROMs live next to the binary.
+        resolved_qemu = qemu_path if os.path.isabs(qemu_path) else (shutil.which(qemu_path) or qemu_path)
+        if os.path.isabs(resolved_qemu):
+            qemu_parent = Path(resolved_qemu).parent
+            bios_dirs: list[Path] = []
+            for cand in (qemu_parent / "share", qemu_parent):
+                if (cand / "bios-256k.bin").is_file() or (cand / "bios.bin").is_file():
+                    bios_dirs.append(cand)
+            if not bios_dirs:
+                bios_dirs.append(qemu_parent)
+            for bdir in reversed(bios_dirs):
+                cmd.insert(1, str(bdir))
+                cmd.insert(1, "-L")
 
         import subprocess
 
