@@ -6,10 +6,10 @@ DOS versions whose installer has to run ``SYS``. There is no
 ``qemu-nbd`` and no sudo.
 
 Tools come from ``PATH``. A thin GUI ``PATH`` still finds Homebrew,
-MacPorts, ``~/.local/bin``, and the pack-builder runtime at
-``~/.mister-dos-pack`` (qemu, mtools, and cabextract installed with no
-admin password). ``qemu-system-i386`` on Apple Silicon is TCG; HVF
-cannot run an i386 guest.
+MacPorts, ``~/.local/bin``, and the eXoDOS Toolkit runtime at
+``~/.exodos-toolkit`` (or legacy ``~/.mister-dos-pack``) for qemu, mtools,
+and cabextract installed with no admin password. ``qemu-system-i386`` on
+Apple Silicon is TCG; HVF cannot run an i386 guest.
 """
 
 from __future__ import annotations
@@ -44,10 +44,11 @@ def _tool_directories() -> list[Path]:
     """Prefixes to search when ``PATH`` does not contain the tool."""
 
     home = Path.home()
-    runtime = home / ".mister-dos-pack"
     return [
-        runtime / "prefix" / "bin",
-        runtime / "bin",
+        home / ".exodos-toolkit" / "prefix" / "bin",
+        home / ".exodos-toolkit" / "bin",
+        home / ".mister-dos-pack" / "prefix" / "bin",
+        home / ".mister-dos-pack" / "bin",
         Path("/opt/homebrew/bin"),
         Path("/usr/local/bin"),
         Path("/opt/local/bin"),
